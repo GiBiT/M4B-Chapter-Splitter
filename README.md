@@ -9,12 +9,21 @@ M4B Chapter Splitter working through a queue of two books
  
 ## [⬇ Download for Windows](../../releases/latest)
  
-1. On the download page, click **Source Code (zip)**.
+### Windows
+ 
+1. On the download page, click **M4B_Splitter_Windows.zip**.
 2. Right-click the downloaded file and choose **Extract All**.
-3. Open the new folder and double-click **build.bat**.
-4. If you need troubleshooting, go to the **For developers** section of this page
+3. Open the new folder and double-click **M4B_Splitter.exe**.
+4. If Windows says it "protected your PC", click **More info**, then **Run anyway**.
  
 Keep the `bin` folder next to the app. It needs it to work.
+ 
+### Mac (Apple Silicon, macOS 15 or newer)
+ 
+1. On the download page, click **M4B_Splitter_Mac.zip**.
+2. Double-click the downloaded file, then drag **M4B_Splitter** into **Applications**.
+3. Double-click it. macOS will block it the first time.
+4. Open **System Settings → Privacy & Security**, scroll down and click **Open Anyway**.
  
 ## How to use it
  
