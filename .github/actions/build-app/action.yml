@@ -1,0 +1,16 @@
+name: Build app
+description: Set up Python and package the app
+inputs:
+  args:
+    description: Extra PyInstaller options for this system
+    required: true
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@v5
+      with:
+        python-version: "3.12"
+    - shell: bash
+      run: |
+        pip install pyinstaller tkinterdnd2
+        pyinstaller --windowed --collect-all tkinterdnd2 --name M4B_Splitter ${{ inputs.args }} m4b_splitter.py
