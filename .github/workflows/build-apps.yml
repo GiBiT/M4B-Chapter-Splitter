@@ -1,11 +1,10 @@
 name: Build Apps
 on:
-  push:
-    branches: [main]
-    paths:
-      - m4b_splitter.py
-      - .github/workflows/build-apps.yml
-      - .github/actions/**
+  workflow_call:
+    inputs:
+      tag:
+        type: string
+        required: false
   workflow_dispatch:
     inputs:
       tag:
@@ -34,7 +33,9 @@ jobs:
         run: |
           Set-Content meta.txt ";FFMETADATA1`n[CHAPTER]`nTIMEBASE=1/1000`nSTART=0`nEND=1000`ntitle=One"
           dist/bin/ffmpeg.exe -v error -f lavfi -i sine=d=1 -i meta.txt -map_metadata 1 test.m4b
-          $p = Start-Process dist/M4B_Splitter.exe -ArgumentList "--cli","test.m4b" -Wait -PassThru
+          $p = Start-Process dist/M4B_Splitter.exe -ArgumentList "--cli","test.m4b" -PassThru
+          $null = $p.Handle
+          if (-not $p.WaitForExit(120000)) { $p.Kill($true); throw "App did not exit" }
           if ($p.ExitCode -ne 0 -or -not (Test-Path "test-chapters/01 - One.mp3")) { throw "Test failed" }
           Compress-Archive -Path dist/M4B_Splitter.exe, dist/bin -DestinationPath M4B_Splitter_Windows.zip
       - uses: ./.github/actions/publish-app

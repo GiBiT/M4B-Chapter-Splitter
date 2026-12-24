@@ -1,7 +1,11 @@
 """M4B Chapter Splitter: splits audiobooks into one MP3 per chapter."""
-import html, json, os, re, shutil, subprocess, sys, threading, queue
-import tkinter as tk
-from tkinter import ttk, filedialog
+import html, json, os, re, shlex, shutil, subprocess, sys, threading, queue
+
+try:
+    import tkinter as tk
+    from tkinter import ttk, filedialog
+except ImportError:
+    tk = None  # Terminal mode still works
 
 try:
     from tkinterdnd2 import TkinterDnD, DND_FILES
@@ -14,8 +18,12 @@ EXTENSIONS = (".m4b", ".m4a", ".mp4")
 
 
 def find_tool(name):
-    local = os.path.join(APP_DIR, "bin", name + (".exe" if os.name == "nt" else ""))
-    return local if os.path.isfile(local) else shutil.which(name)
+    exe = name + (".exe" if os.name == "nt" else "")
+    for root in (getattr(sys, "_MEIPASS", APP_DIR), APP_DIR):  # bundled first
+        path = os.path.join(root, "bin", exe)
+        if os.path.isfile(path):
+            return path
+    return shutil.which(name)
 
 
 def read_cue(path):
@@ -60,7 +68,12 @@ class Splitter:
             raise InterruptedError
         self.proc = subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                      stderr=subprocess.PIPE, creationflags=NO_WINDOW)
-        out, err = self.proc.communicate()
+        try:
+            out, err = self.proc.communicate()
+        except KeyboardInterrupt:  # Ctrl+C in Terminal
+            self.stop()
+            self.proc.wait()
+            raise InterruptedError
         if self.cancel.is_set():
             raise InterruptedError
         return self.proc.returncode, out.decode("utf-8", "replace"), err.decode("utf-8", "replace").strip()
@@ -73,7 +86,7 @@ class Splitter:
     def split(self, path):
         ffmpeg, ffprobe = find_tool("ffmpeg"), find_tool("ffprobe")
         if not ffmpeg or not ffprobe:
-            raise RuntimeError("ffmpeg/ffprobe not found. Put them in the 'bin' folder.")
+            raise RuntimeError("ffmpeg/ffprobe not found. Put them in the 'bin' folder (Mac: brew install ffmpeg).")
         if not os.path.isfile(path):
             raise RuntimeError("File not found.")
 
@@ -266,8 +279,42 @@ class App:
         self.root.destroy()
 
 
-if __name__ == "__main__":
-    root = TkinterDnD.Tk() if TkinterDnD else tk.Tk()
+def run_terminal(paths):
+    if not paths:
+        paths = shlex.split(input("Drag M4B files here, then press Return: "),
+                            posix=os.name != "nt")
+    splitter = Splitter(lambda text: print(text, flush=True))
+    failed = 0
+    for path in paths:
+        path = os.path.abspath(os.path.expanduser(path.strip('"')))
+        print(f"\n=== {os.path.basename(path)} ===")
+        try:
+            if not path.lower().endswith(EXTENSIONS):
+                raise RuntimeError("Not an M4B/M4A/MP4 file.")
+            splitter.split(path)
+        except InterruptedError:
+            print("Stopped.")
+            return 130
+        except Exception as e:
+            failed += 1
+            print(f"[ERROR] {e}")
+    return 1 if failed else 0
+
+
+def main():
+    args = sys.argv[1:]
+    if "--cli" in args or tk is None:
+        sys.exit(run_terminal([a for a in args if a != "--cli"]))
+    global TkinterDnD
+    try:
+        root = TkinterDnD.Tk() if TkinterDnD else tk.Tk()
+    except RuntimeError:  # drag-and-drop library failed to load
+        TkinterDnD = None
+        root = tk.Tk()
     app = App(root)
-    app.add(sys.argv[1:])  # files dragged onto the exe
+    app.add(args)  # files dragged onto the exe
     root.mainloop()
+
+
+if __name__ == "__main__":
+    main()
