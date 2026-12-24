@@ -1,0 +1,51 @@
+name: Build Windows app
+on:
+  push:
+    branches: [main]
+    paths:
+      - m4b_splitter.py
+      - .github/workflows/windows-build.yml
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag (leave blank for latest)
+        required: false
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build exe
+        run: |
+          pip install pyinstaller tkinterdnd2
+          pyinstaller --onefile --windowed --collect-all tkinterdnd2 --name M4B_Splitter m4b_splitter.py
+      - name: Add ffmpeg
+        shell: pwsh
+        run: |
+          curl.exe -fL -o ffmpeg.zip https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip
+          Expand-Archive ffmpeg.zip tmp
+          New-Item -ItemType Directory dist/bin
+          Get-ChildItem tmp -Recurse -Include ffmpeg.exe,ffprobe.exe,LICENSE | Copy-Item -Destination dist/bin
+      - name: Test the app
+        shell: pwsh
+        run: |
+          Set-Content meta.txt ";FFMETADATA1`n[CHAPTER]`nTIMEBASE=1/1000`nSTART=0`nEND=1000`ntitle=One"
+          dist/bin/ffmpeg.exe -v error -f lavfi -i sine=d=1 -i meta.txt -map_metadata 1 test.m4b
+          $p = Start-Process dist/M4B_Splitter.exe -ArgumentList "--cli","test.m4b" -Wait -PassThru
+          if ($p.ExitCode -ne 0 -or -not (Test-Path "test-chapters/01 - One.mp3")) { throw "Test failed" }
+      - name: Add to release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          $tag = $env:TAG
+          if (-not $tag) { $tag = gh release view --json tagName --jq .tagName }
+          Compress-Archive -Path dist/M4B_Splitter.exe, dist/bin -DestinationPath M4B_Splitter_Windows.zip
+          gh release upload $tag M4B_Splitter_Windows.zip --clobber
