@@ -1,0 +1,70 @@
+name: Release
+on:
+  push:
+    branches: [main]
+    paths:
+      - m4b_splitter.py
+      - .github/workflows/**
+      - .github/actions/**
+permissions:
+  contents: write
+concurrency:
+  group: release
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.bump.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: bump
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          last=$(git tag --list 'v*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n1 || true)
+          IFS=. read -r major minor patch <<< "${last#v}"
+          major=${major:-0} minor=${minor:-0} patch=${patch:-0}
+
+          # only the commits this merge brought in
+          if git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+            log=$(git log --format=%B "$BEFORE..HEAD")
+          else
+            log=$(git log -1 --format=%B)
+          fi
+
+          prefix='^([*-] )?'
+          if grep -qE "${prefix}([a-z]+(\([^)]*\))?!:|BREAKING[ -]CHANGE:)" <<< "$log"; then
+            major=$((major+1)) minor=0 patch=0
+          elif grep -qE "${prefix}feat(\([^)]*\))?:" <<< "$log"; then
+            minor=$((minor+1)) patch=0
+          else
+            patch=$((patch+1))
+          fi
+          tag="v$major.$minor.$patch"
+          echo "Previous: ${last:-none}, next: $tag"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+      - name: Create draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.bump.outputs.tag }}
+        run: |
+          gh release delete "$TAG" --yes 2>/dev/null || true   # leftover draft from a failed run
+          gh release create "$TAG" --draft --target "$GITHUB_SHA" --title "$TAG" --generate-notes
+
+  build:
+    needs: version
+    uses: ./.github/workflows/build-apps.yml
+    with:
+      tag: ${{ needs.version.outputs.tag }}
+
+  publish:
+    needs: [version, build]
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.version.outputs.tag }}
+        run: gh release edit "$TAG" --draft=false --latest
